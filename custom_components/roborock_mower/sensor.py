@@ -33,6 +33,7 @@ from homeassistant.const import (
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
+from .const import POSITION_MIN_STEP
 from .coordinator import MowerConfigEntry, RoborockMowerCoordinator
 from .entity import RoborockMowerEntity, remove_entity
 from .mower_api import (
@@ -896,7 +897,9 @@ class RoborockMowerPositionSensor(RoborockMowerEntity, SensorEntity):
     The same position the map picture draws: from the status stream while the
     app is open, otherwise asked every few seconds while the mower drives.
     Off by default, since only automations that react to where the mower is
-    (a gate, a zone) need it.
+    (a gate, a zone) need it. A new position is published only once the
+    mower has moved POSITION_MIN_STEP from the last one, so the stream's
+    two-second updates don't fill the recorder while it turns on the spot.
     """
 
     _attr_entity_registry_enabled_default = False
@@ -909,6 +912,20 @@ class RoborockMowerPositionSensor(RoborockMowerEntity, SensorEntity):
         self._axis = axis
         self._attr_translation_key = f"position_{axis}"
         self._attr_unique_id = f"{self._device.duid}_position_{axis}"
+        self._published: tuple[float, float] | None = None
+        self._take(coordinator.robot_pose)
+
+    def _take(self, pose: Any) -> bool:
+        """Adopt ``pose`` if it is far enough from the published one."""
+        if pose is None:
+            return False
+        if self._published is not None:
+            dx = pose.x - self._published[0]
+            dy = pose.y - self._published[1]
+            if (dx * dx + dy * dy) ** 0.5 < POSITION_MIN_STEP:
+                return False
+        self._published = (pose.x, pose.y)
+        return True
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -917,11 +934,11 @@ class RoborockMowerPositionSensor(RoborockMowerEntity, SensorEntity):
         )
 
     def _position_changed(self, _immediate: bool) -> None:
-        self.async_write_ha_state()
+        if self._take(self.coordinator.robot_pose):
+            self.async_write_ha_state()
 
     @property
     def native_value(self) -> float | None:
-        pose = self.coordinator.robot_pose
-        if pose is None:
+        if self._published is None:
             return None
-        return round(pose.x if self._axis == "x" else pose.y, 2)
+        return round(self._published[0 if self._axis == "x" else 1], 2)

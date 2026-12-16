@@ -77,6 +77,8 @@ POSITION_INTERVAL_CLOUD = 15.0
 # position counts as current.
 POSITION_IDLE_CHECK = 10.0
 POSITION_STREAM_FRESH = 15.0
+# The position sensors publish a new position only after this much movement (metres).
+POSITION_MIN_STEP = 0.25
 # The track of a run starts anew after the mower was this long without a
 # position change (a recharge in the middle of a run is shorter).
 TRACK_RESET_GAP = timedelta(hours=3)
