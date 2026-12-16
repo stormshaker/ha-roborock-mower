@@ -206,6 +206,34 @@ def _protocol_code(protocol: Any) -> int | None:
         return None
 
 
+def _make_local_result_handler(
+    hass: HomeAssistant, cache: MowerCacheStore, duid: str, name: str
+) -> Callable[[bool], None]:
+    """Remember whether the mower answers locally, and say so when it changes.
+
+    Logged once per change, not per attempt: the background task keeps trying
+    the local connection with backoff, and a mower that never answers would
+    otherwise log every few minutes.
+    """
+
+    def _handle(connected: bool) -> None:
+        if cache.local_reachable.get(duid) is connected:
+            return
+        cache.local_reachable[duid] = connected
+        if connected:
+            _LOGGER.info("%s answers on the local network; using it", name)
+        else:
+            _LOGGER.info(
+                "%s does not answer on the local network (TCP 58867); using "
+                "the Roborock cloud. The local connection is tried again in "
+                "the background, and set up first next time once it works",
+                name,
+            )
+        hass.async_create_task(cache.async_flush(), eager_start=False)
+
+    return _handle
+
+
 def _make_push_handler(
     coordinator: RoborockMowerCoordinator, mower_api: MowerApi, duid: str
 ) -> Callable[[Any], None]:
@@ -666,6 +694,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: MowerConfigEntry) -> boo
                 mqtt_session,
                 device,
                 DeviceCache(device.duid, cache),
+                local_first=cache.local_reachable.get(device.duid) is True,
+                on_local_result=_make_local_result_handler(
+                    hass, cache, device.duid, device.name
+                ),
             )
             mower_api = MowerApi(
                 product, channel, web_api, device.duid, device.device_status

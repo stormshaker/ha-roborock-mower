@@ -31,6 +31,11 @@ class MowerCacheStore(Cache):
         self._data: CacheData | None = None
         # Wall-clock time (epoch seconds) of the cached home_data snapshot.
         self.home_data_fetched_at: float | None = None
+        # By mower (duid): did its last local connection attempt succeed? A
+        # mower known to answer locally connects locally first at setup; any
+        # other goes cloud first, so setup never waits on a local port the
+        # mower does not answer.
+        self.local_reachable: dict[str, bool] = {}
 
     async def get(self) -> CacheData:
         """Return the cached data, loading it from disk on first use."""
@@ -45,6 +50,11 @@ class MowerCacheStore(Cache):
                 self._data = CacheData()
             else:
                 self.home_data_fetched_at = stored.get("home_data_fetched_at")
+            local = stored.get("local_reachable")
+            if isinstance(local, dict):
+                self.local_reachable = {
+                    duid: value for duid, value in local.items() if isinstance(value, bool)
+                }
         return self._data
 
     async def set(self, value: CacheData) -> None:
@@ -59,6 +69,7 @@ class MowerCacheStore(Cache):
             {
                 "cache": self._data.as_dict(),
                 "home_data_fetched_at": self.home_data_fetched_at,
+                "local_reachable": self.local_reachable,
             }
         )
 
