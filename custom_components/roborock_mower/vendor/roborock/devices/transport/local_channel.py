@@ -187,9 +187,14 @@ class LocalChannel(Channel):
         loop = get_running_loop()
         protocol = _LocalProtocol(self._data_received, self._connection_lost)
         try:
-            self._transport, self._protocol = await loop.create_connection(lambda: protocol, self._host, _PORT)
+            # Bounded: a device that drops the SYN (a firewall, or a mower with
+            # no local API) would otherwise hold the caller for the kernel's
+            # connect timeout, about two minutes on Linux.
+            self._transport, self._protocol = await asyncio.wait_for(
+                loop.create_connection(lambda: protocol, self._host, _PORT), timeout=_TIMEOUT
+            )
             self._is_connected = True
-        except OSError as e:
+        except (OSError, TimeoutError) as e:
             raise RoborockConnectionException(f"Failed to connect to {self._host}:{_PORT}") from e
 
         # Perform protocol negotiation

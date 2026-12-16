@@ -221,8 +221,17 @@ class V1Channel(Channel):
         mqtt_channel: MqttChannel,
         local_session: LocalSession,
         device_cache: DeviceCache,
+        *,
+        local_first: bool = True,
+        on_local_result: Callable[[bool], None] | None = None,
     ) -> None:
-        """Initialize the V1Channel."""
+        """Initialize the V1Channel.
+
+        ``local_first=False`` skips the local attempt in ``subscribe()``: MQTT is
+        set up at once and the local connection is only tried by the background
+        task. ``on_local_result`` is called with True when a local connection
+        is made and with False when an attempt fails.
+        """
         self._device_uid = device_uid
         self._logger = RoborockLoggerAdapter(duid=device_uid, logger=_LOGGER)
         self._security_data = security_data
@@ -236,6 +245,8 @@ class V1Channel(Channel):
         self._reconnect_task: asyncio.Task[None] | None = None
         self._last_network_info_refresh: datetime.datetime | None = None
         self._dps_listeners = CallbackList[dict[RoborockDataProtocol, Any]](self._logger)
+        self._local_first = local_first
+        self._on_local_result = on_local_result
 
     @property
     def is_connected(self) -> bool:
@@ -362,10 +373,14 @@ class V1Channel(Channel):
         try:
             # Make an initial, optimistic attempt to connect to local with the
             # cache. The cache information will be refreshed by the background task.
-            try:
-                await self._local_connect(prefer_cache=True)
-            except RoborockException as err:
-                self._logger.debug("First local connection attempt failed, will retry: %s", err)
+            if self._local_first:
+                try:
+                    await self._local_connect(prefer_cache=True)
+                except RoborockException as err:
+                    self._logger.debug("First local connection attempt failed, will retry: %s", err)
+                    self._report_local(False)
+            else:
+                self._logger.debug("Cloud first; the local connection is tried in the background")
 
             # Start a background task to manage the local connection health. This
             # happens independent of whether we were able to connect locally now.
@@ -477,6 +492,15 @@ class V1Channel(Channel):
         self._local_channel = local_channel
         self._local_unsub = await self._local_channel.subscribe(self._on_local_message)
         self._logger.info("Connected to local channel successfully")
+        self._report_local(True)
+
+    def _report_local(self, connected: bool) -> None:
+        if self._on_local_result is None:
+            return
+        try:
+            self._on_local_result(connected)
+        except Exception:
+            self._logger.exception("Error in local connection result callback")
 
     async def _background_reconnect(self) -> None:
         """Task to run in the background to manage the local connection."""
@@ -510,6 +534,7 @@ class V1Channel(Channel):
                 return
             except RoborockException as err:
                 self._logger.debug("Background reconnect failed: %s", err)
+                self._report_local(False)
             except Exception:
                 self._logger.exception("Unhandled exception in background reconnect task")
 
@@ -555,6 +580,9 @@ def create_v1_channel(
     mqtt_session: MqttSession,
     device: HomeDataDevice,
     device_cache: DeviceCache,
+    *,
+    local_first: bool = True,
+    on_local_result: Callable[[bool], None] | None = None,
 ) -> V1Channel:
     """Create a V1Channel for the given device."""
     security_data = create_security_data(user_data.rriot)
@@ -566,4 +594,6 @@ def create_v1_channel(
         mqtt_channel,
         local_session=local_session,
         device_cache=device_cache,
+        local_first=local_first,
+        on_local_result=on_local_result,
     )
