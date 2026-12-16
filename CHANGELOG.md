@@ -3,6 +3,18 @@
 Source of the release notes: each version's section becomes the text of its
 [GitHub release](https://github.com/Matze89x/ha-roborock-mower/releases).
 
+## 0.5.4.1 – Position sensors (stormshaker fork)
+
+A release of the stormshaker fork, on top of 0.5.4. Its changes are offered
+upstream as pull requests; until they land, this fork is what is installed.
+
+- **Position X and Position Y sensors**, in metres on the mower's map (the
+  charging station is at the origin). They are the position the map picture
+  draws: from the status stream every two seconds while the Roborock app is
+  open, otherwise asked about every 15 seconds while the mower drives. A new
+  position is published only after 0.25 m of movement. Both are disabled by
+  default; enable them for automations that react to where the mower is.
+
 ## 0.5.4 – Garage on the map, fault sensors removed
 
 **Kurzfassung (Deutsch):** Die Garage auf der Karte sitzt jetzt wie in der
