@@ -484,6 +484,12 @@
       },
       "speed": {
         "name": "Driving speed"
+      },
+      "position_x": {
+        "name": "Position X"
+      },
+      "position_y": {
+        "name": "Position Y"
       }
     },
     "number": {

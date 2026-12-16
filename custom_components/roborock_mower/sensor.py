@@ -838,6 +838,11 @@ async def async_setup_entry(
         for coord in coordinators
         for desc in ROBOT_STATUS_SENSORS
     )
+    entities.extend(
+        RoborockMowerPositionSensor(coord, axis)
+        for coord in coordinators
+        for axis in ("x", "y")
+    )
     async_add_entities(entities)
 
 
@@ -883,3 +888,40 @@ class RoborockRobotStatusSensor(RoborockMowerEntity, SensorEntity):
         if self.entity_description.attrs_fn is None:
             return None
         return self.entity_description.attrs_fn(self.robot_info)
+
+
+class RoborockMowerPositionSensor(RoborockMowerEntity, SensorEntity):
+    """The mower's latest position on its map, one axis, in metres.
+
+    The same position the map picture draws: from the status stream while the
+    app is open, otherwise asked every few seconds while the mower drives.
+    Off by default, since only automations that react to where the mower is
+    (a gate, a zone) need it.
+    """
+
+    _attr_entity_registry_enabled_default = False
+    _attr_native_unit_of_measurement = UnitOfLength.METERS
+    _attr_device_class = SensorDeviceClass.DISTANCE
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, coordinator: RoborockMowerCoordinator, axis: str) -> None:
+        super().__init__(coordinator)
+        self._axis = axis
+        self._attr_translation_key = f"position_{axis}"
+        self._attr_unique_id = f"{self._device.duid}_position_{axis}"
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self.coordinator.async_add_map_listener(self._position_changed)
+        )
+
+    def _position_changed(self, _immediate: bool) -> None:
+        self.async_write_ha_state()
+
+    @property
+    def native_value(self) -> float | None:
+        pose = self.coordinator.robot_pose
+        if pose is None:
+            return None
+        return round(pose.x if self._axis == "x" else pose.y, 2)
