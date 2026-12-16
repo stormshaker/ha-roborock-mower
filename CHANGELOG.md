@@ -3,6 +3,14 @@
 Source of the release notes: each version's section becomes the text of its
 [GitHub release](https://github.com/Matze89x/ha-roborock-mower/releases).
 
+## 0.5.4.2 – Faster setup (stormshaker fork)
+
+- **Setup no longer waits about two minutes on a mower that does not answer
+  locally.** The local connection attempt now gives up after 5 seconds, and
+  the integration remembers whether each mower answered locally. One that
+  has not connects through the cloud at once, and the local connection is
+  tried in the background. A change is logged once.
+
 ## 0.5.4.1 – Position sensors (stormshaker fork)
 
 A release of the stormshaker fork, on top of 0.5.4. Its changes are offered
